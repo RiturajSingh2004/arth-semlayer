@@ -1,4 +1,4 @@
-"""Smoke-test the MCP server over stdio, the same way Claude Desktop starts it.
+"""Smoke-test the MCP server over stdio, the same way Gemini and MCP clients start it.
 Run from the project root:
   uv run python scripts/mcp_check.py [--warehouse duckdb|bigquery] [--config semlayer.yaml]
 """
