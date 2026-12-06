@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "arth-semlayer": {
+      "command": "uvx",
+      "args": [
+        "arth-semlayer",
+        "serve",
+        "--role",
+        "finance"
+      ],
+      "env": {
+        "SEMLAYER_WAREHOUSE": "duckdb"
+      }
+    }
+  }
+}

@@ -2,17 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.RiturajSingh2004/arth-semlayer",
   "title": "ARTH: Semantic Layer",
-  "description": "Certification-gated semantic layer MCP server for BigQuery and DuckDB with default-deny RBAC.",
+  "description": "Certification-gated semantic layer MCP server for BigQuery, Postgres, and DuckDB with RBAC.",
+  "websiteUrl": "https://riturajsingh2004.github.io/arth-semlayer/",
   "repository": {
     "url": "https://github.com/RiturajSingh2004/arth-semlayer",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "arth-semlayer",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       },
@@ -20,6 +21,32 @@
         {
           "type": "positional",
           "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "SEMLAYER_WAREHOUSE",
+          "description": "Warehouse backend: duckdb (default), bigquery, or postgres",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SEMLAYER_BOUND_ROLE",
+          "description": "Optional server-bound RBAC role (rejects caller-supplied as_role when set)",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SEMLAYER_BQ_PROJECT",
+          "description": "GCP project ID when SEMLAYER_WAREHOUSE=bigquery",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "SEMLAYER_PG_DSN",
+          "description": "Read-only PostgreSQL connection DSN when SEMLAYER_WAREHOUSE=postgres",
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

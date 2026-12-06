@@ -9,3 +9,5 @@ __pycache__/
 *.duckdb.wal
 definitions/_state/*
 !definitions/_state/audit.jsonl
+site/
+dist/

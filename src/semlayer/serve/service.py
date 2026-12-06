@@ -18,6 +18,7 @@ from semlayer.core import Edge, Entity, Metric, Rule, emit_cloud_log
 from semlayer.graph import Graph, joinable_entities, resolve_join_path
 from semlayer.policy import evaluate, unrestricted
 from semlayer.registry import Registry
+from semlayer.serve.auth import get_request_role
 from semlayer.warehouse import ensure_warehouse
 
 MAX_ROWS = 1000
@@ -76,10 +77,11 @@ class Service:
 
     def _resolve_role(self, as_role: str | None) -> str:
         supplied = (as_role or "").strip()
-        if self.bound_role:
+        effective = self.bound_role or get_request_role()
+        if effective:
             if supplied:
                 raise Refusal("role is bound by server; caller-supplied as_role is not accepted")
-            return self.bound_role
+            return effective
         return supplied
 
     def _metric(self, name: str) -> Metric:

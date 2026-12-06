@@ -42,6 +42,19 @@ gcloud run services proxy arth-semlayer-console --region="${REGION}" --project="
 # Open http://127.0.0.1:8080
 ```
 
+## Deploying the Streamable HTTP MCP Endpoint (`mcp-http` Mode)
+The same root `Dockerfile` also serves the governed Streamable HTTP MCP server (`/mcp` + `/healthz`) when `SEMLAYER_SERVE_MODE=mcp-http` is set:
+```bash
+gcloud run deploy arth-semlayer-mcp \
+  --source . \
+  --region="${REGION}" \
+  --project="${PROJECT_ID}" \
+  --no-allow-unauthenticated \
+  --set-env-vars="SEMLAYER_SERVE_MODE=mcp-http,SEMLAYER_WAREHOUSE=bigquery,SEMLAYER_BQ_PROJECT=${PROJECT_ID},SEMLAYER_BQ_DATASET=${DATASET}" \
+  --set-secrets="SEMLAYER_JWT_SECRET=semlayer-jwt-secret:latest"
+```
+See [`../../docs/authentication-and-http.md`](../../docs/authentication-and-http.md) for HS256 JWT minting, Cloud Run IAP header mapping (`SEMLAYER_ROLE_HEADER=X-Goog-Authenticated-User-Email`), and `--allowed-hosts` configuration.
+
 ## Cloud Monitoring Alert Policy Filter (Optional)
 Create a log-based alert in Cloud Monitoring using this Cloud Logging query to page owners whenever `canary` suspends a broken metric or an agent hits repeated RBAC refusals:
 ```text

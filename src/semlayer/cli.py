@@ -3,16 +3,21 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
+
+import yaml
 
 from semlayer.conflicts import apply_pick, apply_split, detect
 from semlayer.core import KINDS, Config, Metric, Rule, State, load_dotenv, make_llm
-from semlayer.draft import draft_metrics
+from semlayer.draft import draft_metrics, draft_schema_metrics
 from semlayer.graph import draft_graph
 from semlayer.ingest import (
     Query,
     dbt_docs,
+    import_dbt_semantic_manifest,
     policy_tags_snapshot,
     read_bq_jobs,
+    read_pg_stats,
     read_query_log,
     schema_snapshot,
 )
@@ -52,6 +57,8 @@ def cmd_ingest(a, cfg, reg):
         policy_tags = policy_tags_snapshot(wh)
         if a.from_bq_jobs or cfg.query_log == "bigquery":
             queries = read_bq_jobs(wh, limit=a.bq_limit, days=a.bq_days)
+        elif a.from_pg_stats or cfg.query_log == "postgres":
+            queries = read_pg_stats(wh, limit=a.bq_limit)
         else:
             queries = read_query_log(cfg.query_log)
     finally:
@@ -212,6 +219,7 @@ def cmd_reindex(a, cfg, reg):
     print("indexed:", {k: len(reg.list(k)) for k in KINDS})
 
 def cmd_serve(a, cfg, reg):
+    from semlayer.serve.auth import AuthConfig
     from semlayer.serve.service import Service
 
     bound_role = a.role or os.environ.get("SEMLAYER_BOUND_ROLE") or cfg.bound_role
@@ -228,11 +236,134 @@ def cmd_serve(a, cfg, reg):
         import uvicorn
 
         from semlayer.serve.web import create_app
+
         ro = a.read_only or None
         uvicorn.run(create_app(reg, svc, read_only=ro), host=a.host, port=a.port)
+        return
+
+    transport = (
+        a.transport
+        or os.environ.get("SEMLAYER_MCP_TRANSPORT")
+        or cfg.mcp_transport
+        or "stdio"
+    )
+    if transport == "http":
+        import uvicorn
+
+        from semlayer.serve.mcp_server import build_http_app
+
+        auth = AuthConfig(
+            jwt_secret=a.jwt_secret or os.environ.get("SEMLAYER_JWT_SECRET") or cfg.jwt_secret,
+            jwt_role_claim=a.jwt_role_claim or os.environ.get("SEMLAYER_JWT_ROLE_CLAIM") or cfg.jwt_role_claim,
+            jwt_issuer=os.environ.get("SEMLAYER_JWT_ISSUER") or cfg.jwt_issuer,
+            jwt_audience=os.environ.get("SEMLAYER_JWT_AUDIENCE") or cfg.jwt_audience,
+            jwt_require_exp=cfg.jwt_require_exp and not a.allow_jwt_no_exp,
+            role_header=a.role_header or os.environ.get("SEMLAYER_ROLE_HEADER") or cfg.role_header,
+            gateway_secret_header=os.environ.get("SEMLAYER_GATEWAY_SECRET_HEADER") or cfg.gateway_secret_header,
+            gateway_secret=a.gateway_secret or os.environ.get("SEMLAYER_GATEWAY_SECRET") or cfg.gateway_secret,
+            role_map=cfg.role_map,
+        )
+        raw_hosts = a.allowed_hosts or os.environ.get("SEMLAYER_ALLOWED_HOSTS") or ""
+        allowed_hosts = (
+            [h.strip() for h in raw_hosts.split(",") if h.strip()]
+            if raw_hosts
+            else list(cfg.allowed_hosts)
+        )
+        mcp_path = a.mcp_path or cfg.mcp_path or "/mcp"
+        app = build_http_app(
+            svc,
+            auth=auth,
+            path=mcp_path,
+            stateless=not a.stateful,
+            json_response=True,
+            host=a.host,
+            allowed_hosts=allowed_hosts or None,
+        )
+        uvicorn.run(app, host=a.host, port=a.port)
     else:
         from semlayer.serve.mcp_server import build_server
+
         build_server(svc).run()
+
+
+def cmd_init(a, cfg, reg):
+    """Bootstrap a semlayer.yaml config and optionally draft initial definitions from warehouse schema."""
+    cfg_path = Path(a.config or "semlayer.yaml")
+    new_cfg = cfg.model_copy(
+        update={
+            "warehouse": a.warehouse or cfg.warehouse,
+            "db": a.db or cfg.db,
+            "bq_project": a.bq_project or cfg.bq_project,
+            "bq_dataset": a.bq_dataset or cfg.bq_dataset,
+            "pg_dsn": a.pg_dsn or cfg.pg_dsn,
+            "pg_schema": a.pg_schema or cfg.pg_schema,
+            "registry": a.registry or cfg.registry,
+        }
+    )
+    if not a.no_config:
+        if cfg_path.exists() and not a.force:
+            print(f"kept existing {cfg_path} (pass --force to overwrite)")
+        else:
+            data = {
+                "warehouse": new_cfg.warehouse,
+                "registry": new_cfg.registry,
+                "llm_provider": new_cfg.llm_provider,
+                "llm_model": new_cfg.llm_model,
+            }
+            if new_cfg.warehouse == "duckdb":
+                data["db"] = new_cfg.db
+            elif new_cfg.warehouse == "bigquery":
+                data["bq_project"] = new_cfg.bq_project or "YOUR_PROJECT_ID"
+                data["bq_dataset"] = new_cfg.bq_dataset
+            elif new_cfg.warehouse == "postgres":
+                data["pg_dsn"] = new_cfg.pg_dsn or "postgresql://readonly@localhost:5432/app"
+                data["pg_schema"] = new_cfg.pg_schema
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            cfg_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+            print(f"wrote {cfg_path}")
+
+    target_reg = Registry(new_cfg.registry, commit=a.commit)
+    if not a.introspect:
+        print("next: run `semlayer init --introspect` or `semlayer ingest && semlayer draft`")
+        return
+
+    wh = _wh(new_cfg)
+    try:
+        schema = schema_snapshot(wh)
+        policy_tags = policy_tags_snapshot(wh)
+    finally:
+        wh.close()
+
+    roles = [r.strip() for r in a.roles.split(",") if r.strip()] if a.roles else []
+    nodes = (
+        draft_graph(schema)
+        + draft_schema_metrics(schema, policy_tags=policy_tags)
+        + suggest_rules(schema, roles, policy_tags=policy_tags)
+    )
+    counts = {"metric": 0, "entity": 0, "edge": 0, "rule": 0, "skipped": 0}
+    for n in nodes:
+        if target_reg.get(n.kind, n.name) is not None:
+            counts["skipped"] += 1
+            continue
+        target_reg.put_draft(n)
+        counts[n.kind] += 1
+    print(f"bootstrapped from {len(schema)} tables: {counts}")
+    print("next: semlayer review  |  semlayer certify <name> --owner <you>  |  semlayer serve")
+
+
+def cmd_import_dbt(a, cfg, reg):
+    """Import dbt MetricFlow semantic_manifest.json into draft Entity, Edge, and Metric definitions."""
+    nodes, skipped = import_dbt_semantic_manifest(a.manifest)
+    added = {"entity": 0, "edge": 0, "metric": 0, "existing": 0}
+    for n in nodes:
+        if reg.get(n.kind, n.name) is not None and not a.overwrite:
+            added["existing"] += 1
+            continue
+        reg.put_draft(n)
+        added[n.kind] += 1
+    print(f"imported dbt semantic manifest: {added}; skipped: {len(skipped)}")
+    for msg in skipped:
+        print(f"  skipped: {msg}")
 
 
 def cmd_drift(a, cfg, reg):
@@ -310,8 +441,23 @@ def main(argv=None):
 
     add("ingest", cmd_ingest,
         from_bq_jobs=dict(action="store_true", help="ingest SELECT history from BigQuery INFORMATION_SCHEMA.JOBS_BY_PROJECT"),
+        from_pg_stats=dict(action="store_true", help="ingest SELECT history from PostgreSQL pg_stat_statements"),
         bq_limit=dict(type=int, default=500),
         bq_days=dict(type=int, default=30))
+    add("init", cmd_init,
+        warehouse=dict(default=None, choices=["duckdb", "bigquery", "postgres"]),
+        db=dict(default=None, help="DuckDB file path"),
+        bq_project=dict(default=None, help="BigQuery GCP project ID"),
+        bq_dataset=dict(default=None, help="BigQuery dataset name"),
+        pg_dsn=dict(default=None, help="PostgreSQL connection DSN"),
+        pg_schema=dict(default=None, help="PostgreSQL schema name"),
+        registry=dict(default=None, help="definitions directory path"),
+        roles=dict(default="", help="comma-separated roles for sensitive-column rule drafts"),
+        introspect=dict(action="store_true", help="connect to warehouse and draft initial entities/metrics/rules"),
+        no_config=dict(action="store_true", help="skip writing semlayer.yaml"),
+        force=dict(action="store_true", help="overwrite existing semlayer.yaml"))
+    add("import-dbt", cmd_import_dbt, "manifest",
+        overwrite=dict(action="store_true", help="queue updates even when a definition already exists"))
     add("draft", cmd_draft, roles=dict(default="", help="comma-separated roles for sensitive-column suggestions"))
     kind = dict(default="metric", choices=list(KINDS))
     by = dict(default="human")
@@ -338,7 +484,16 @@ def main(argv=None):
     add("reindex", cmd_reindex)
     add("serve", cmd_serve, web=dict(action="store_true"), port=dict(type=int, default=8000),
         host=dict(default="127.0.0.1"), role=dict(default=None, help="bind caller role in strict mode"),
-        read_only=dict(action="store_true", help="disable registry mutations in --web showcase mode"))
+        read_only=dict(action="store_true", help="disable registry mutations in --web showcase mode"),
+        transport=dict(default=None, choices=["stdio", "http"], help="MCP transport (stdio or Streamable HTTP)"),
+        mcp_path=dict(default=None, help="Streamable HTTP MCP mount path (default /mcp)"),
+        jwt_secret=dict(default=None, help="HS256 secret for Bearer JWT role binding over HTTP MCP"),
+        jwt_role_claim=dict(default=None, help="JWT claim path containing caller role (default 'role')"),
+        role_header=dict(default=None, help="trusted gateway HTTP header containing caller role/identity"),
+        gateway_secret=dict(default=None, help="shared secret required alongside --role-header"),
+        allowed_hosts=dict(default="", help="comma-separated Host header allowlist for HTTP MCP"),
+        allow_jwt_no_exp=dict(action="store_true", help="permit HS256 JWTs without an exp claim"),
+        stateful=dict(action="store_true", help="use stateful Streamable HTTP MCP sessions instead of stateless"))
     add("drift", cmd_drift, values=dict(action="store_true"))
     add("feedback", cmd_feedback, min_volume=dict(type=int, default=3),
         recommend_mv=dict(action="store_true", help="emit BigQuery Materialized View DDL recommendations"),

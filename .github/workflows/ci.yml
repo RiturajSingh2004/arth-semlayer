@@ -3,15 +3,24 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
     env:
       SEMLAYER_LLM_PROVIDER: none
+      NO_PROXY: 127.0.0.1,localhost
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync
-      - run: uv run ruff check src tests eval examples
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --python ${{ matrix.python-version }}
+      - run: uv run ruff check src tests scripts eval examples
       - run: uv run pytest -q
       - run: uv run semlayer demo && uv run semlayer eval --oracle
+      - run: uv build
       - uses: gitleaks/gitleaks-action@v2
+        if: matrix.python-version == '3.12'
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
