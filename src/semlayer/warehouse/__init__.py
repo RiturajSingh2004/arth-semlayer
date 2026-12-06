@@ -104,4 +104,25 @@ def make_warehouse(cfg, read_only: bool = True) -> Warehouse:
             project=project, dataset=dataset, job_project=job_project, location=location,
             mcp_url=mcp_url, service_account=sa, max_bytes=max_bytes,
         )
-    raise ValueError(f"unknown warehouse: {kind!r} (use duckdb or bigquery)")
+    if kind == "postgres":
+        from .postgres import PostgresWarehouse
+
+        dsn = (
+            os.environ.get("SEMLAYER_PG_DSN")
+            or os.environ.get("DATABASE_URL")
+            or getattr(cfg, "pg_dsn", "")
+        )
+        schema = os.environ.get("SEMLAYER_PG_SCHEMA") or getattr(cfg, "pg_schema", "public")
+        timeout_ms = int(
+            os.environ.get(
+                "SEMLAYER_PG_STATEMENT_TIMEOUT_MS",
+                getattr(cfg, "pg_statement_timeout_ms", 15_000),
+            )
+        )
+        return PostgresWarehouse(
+            dsn=dsn,
+            schema=schema,
+            statement_timeout_ms=timeout_ms,
+            read_only=read_only,
+        )
+    raise ValueError(f"unknown warehouse: {kind!r} (use duckdb, bigquery, or postgres)")

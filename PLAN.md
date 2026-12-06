@@ -92,10 +92,13 @@ Manual setup: one GCP project in BigQuery sandbox mode, the BigQuery API, an AI 
 - Update README, ARCHITECTURE.md, SECURITY.md, EVAL.md, GEMINI.md; extend `scripts/mcp_check.py`
 - **Done when:** a fresh checkout can follow the README to a working setup, and CI passes without credentials. ✔
 
-### Deferred (needs a billing account)
-Cloud Run hosting, streamable HTTP transport, identity-to-role mapping, Firestore usage log.
+### Phase 12 (`v0.2.0` — Production Serving, Multi-Warehouse & Zero-Friction Onboarding)
+- Streamable HTTP MCP transport (`/mcp`, `/healthz`) with stdlib HS256 Bearer JWT & gateway-header per-request `ContextVar` role binding (`src/semlayer/serve/auth.py`)
+- Read-only PostgreSQL warehouse adapter (`PostgresWarehouse` + `sqlglot` AST translation + `default_transaction_read_only=on` + `statement_timeout` + `pg_stat_statements` ingestion)
+- Zero-friction onboarding: `semlayer init [--introspect]` and `semlayer import-dbt <semantic_manifest.json>`
+- Python `>=3.11` compatibility, optional `semlayer.adk` role-binding helper, and multi-framework examples under `examples/integrations/` ✔
 
-## Follow-ups (not built)
+### Remaining follow-ups (not yet built)
 | Item | Notes |
 |---|---|
 | Suspend or flag a live definition when its source column disappears | today it stays live until a human reviews the drift revision (queries that use it fail closed) |

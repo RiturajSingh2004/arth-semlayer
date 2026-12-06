@@ -1,0 +1,36 @@
+# Smithery configuration file: https://smithery.ai/docs/config#smitheryyaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      warehouse:
+        type: string
+        enum: ["duckdb", "bigquery", "postgres"]
+        default: "duckdb"
+        description: "Warehouse backend: duckdb (offline default), bigquery (BigQuery MCP), or postgres."
+      boundRole:
+        type: string
+        default: "finance"
+        description: "Optional server-bound RBAC role (rejects caller-supplied as_role when non-empty)."
+      bqProject:
+        type: string
+        description: "GCP project ID when warehouse is bigquery."
+      pgDsn:
+        type: string
+        description: "Read-only PostgreSQL DSN when warehouse is postgres."
+  commandFunction: |-
+    (config) => {
+      const env = { SEMLAYER_WAREHOUSE: config.warehouse || 'duckdb' };
+      if (config.boundRole) env.SEMLAYER_BOUND_ROLE = config.boundRole;
+      if (config.bqProject) env.SEMLAYER_BQ_PROJECT = config.bqProject;
+      if (config.pgDsn) env.SEMLAYER_PG_DSN = config.pgDsn;
+      return {
+        command: 'uvx',
+        args: ['arth-semlayer', 'serve'],
+        env
+      };
+    }
+  exampleConfig:
+    warehouse: "duckdb"
+    boundRole: "finance"

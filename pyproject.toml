@@ -1,19 +1,21 @@
 [project]
 name = "arth-semlayer"
-version = "0.1.0"
-description = "Certification-gated semantic layer MCP server for BigQuery and DuckDB with default-deny RBAC."
+version = "0.2.0"
+description = "Certification-gated semantic layer MCP server for BigQuery, PostgreSQL, and DuckDB with default-deny RBAC."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Rituraj Singh" }]
-keywords = ["mcp", "semantic-layer", "bigquery", "duckdb", "gemini", "rbac", "ai-agents"]
+keywords = ["mcp", "semantic-layer", "bigquery", "postgresql", "duckdb", "gemini", "rbac", "ai-agents", "dbt"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Database",
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.6",
   "pyyaml>=6",
@@ -27,15 +29,21 @@ dependencies = [
 
 [project.optional-dependencies]
 gcp = ["google-auth>=2.29"]
+postgres = ["psycopg[binary]>=3.2"]
+adk = ["google-adk>=1.0"]
+all = ["google-auth>=2.29", "psycopg[binary]>=3.2"]
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5"]
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5"]
 
 [project.scripts]
 semlayer = "semlayer.cli:main"
+arth-semlayer = "semlayer.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/RiturajSingh2004/arth-semlayer"
+Documentation = "https://riturajsingh2004.github.io/arth-semlayer/"
 Repository = "https://github.com/RiturajSingh2004/arth-semlayer"
 Issues = "https://github.com/RiturajSingh2004/arth-semlayer/issues"
 

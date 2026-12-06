@@ -1,9 +1,14 @@
 """MCP server: the only surface agents touch (no raw SQL tool)."""
+from __future__ import annotations
+
+import inspect
+
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as Server
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as Server
 
+from .auth import AuthConfig, RoleBindingASGIApp
 from .service import Refusal, Service
 
 
@@ -108,3 +113,47 @@ def build_server(svc: Service) -> Server:
         return guard(svc.report_issue, metric, note, as_role)
 
     return mcp
+
+
+def build_http_app(
+    svc: Service,
+    *,
+    auth: AuthConfig | None = None,
+    path: str = "/mcp",
+    stateless: bool = True,
+    json_response: bool = True,
+    host: str = "127.0.0.1",
+    allowed_hosts: list[str] | None = None,
+) -> RoleBindingASGIApp:
+    """Build a Streamable HTTP ASGI app serving the governed MCP server with per-request role auth."""
+    mcp = build_server(svc)
+    fn = getattr(mcp, "streamable_http_app", None)
+    if fn is None:
+        raise RuntimeError("installed mcp SDK does not support streamable_http_app")
+
+    sig = inspect.signature(fn)
+    kwargs: dict = {}
+    if "streamable_http_path" in sig.parameters:
+        kwargs["streamable_http_path"] = path
+    if "stateless_http" in sig.parameters:
+        kwargs["stateless_http"] = stateless
+    if "json_response" in sig.parameters:
+        kwargs["json_response"] = json_response
+    if "host" in sig.parameters:
+        kwargs["host"] = host
+    if allowed_hosts and "transport_security" in sig.parameters:
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        kwargs["transport_security"] = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(allowed_hosts),
+        )
+
+    # mcp 1.x FastMCP exposes settings attributes instead of streamable_http_app kwargs
+    if not kwargs and hasattr(mcp, "settings"):
+        mcp.settings.streamable_http_path = path
+        mcp.settings.stateless_http = stateless
+        mcp.settings.json_response = json_response
+
+    inner = fn(**kwargs)
+    return RoleBindingASGIApp(inner, auth=auth, static_role=svc.bound_role)

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 def emit_cloud_log(severity: str, message: str, **fields) -> None:
@@ -50,7 +50,7 @@ def load_dotenv(*paths: str | Path) -> None:
 
 
 class Config(BaseModel):
-    warehouse: Literal["duckdb", "bigquery"] = "duckdb"
+    warehouse: Literal["duckdb", "bigquery", "postgres"] = "duckdb"
     db: str = "examples/jaffle_shop/jaffle.duckdb"
     bq_project: str = ""  # data project (set in semlayer.yaml, SEMLAYER_BQ_PROJECT, or GOOGLE_CLOUD_PROJECT)
     bq_job_project: str = ""  # optional billing/quota project for cross-project BigQuery MCP queries
@@ -59,6 +59,10 @@ class Config(BaseModel):
     bq_mcp_url: str = "https://bigquery.googleapis.com/mcp"
     bq_service_account: str | None = None
     bq_max_bytes: int = 100_000_000  # dry-run byte cap (0 disables dry-run)
+    # PostgreSQL warehouse (SEMLAYER_WAREHOUSE=postgres, SEMLAYER_PG_DSN)
+    pg_dsn: str = ""
+    pg_schema: str = "public"
+    pg_statement_timeout_ms: int = 15_000
     registry: str = "definitions"
     query_log: str = "examples/jaffle_shop/query_log.jsonl"
     docs: str | None = None  # optional dbt manifest.json
@@ -69,6 +73,19 @@ class Config(BaseModel):
     max_groups: int = 1000
     max_filter_list: int = 500
     log_json: bool = False
+    # Streamable HTTP MCP transport & per-request authentication (v0.2.0)
+    mcp_transport: Literal["stdio", "http"] = "stdio"
+    mcp_path: str = "/mcp"
+    allowed_hosts: list[str] = Field(default_factory=list)
+    jwt_secret: str | None = None
+    jwt_role_claim: str = "role"
+    jwt_issuer: str | None = None
+    jwt_audience: str | None = None
+    jwt_require_exp: bool = True
+    role_header: str | None = None
+    gateway_secret_header: str = "X-Semlayer-Gateway-Secret"
+    gateway_secret: str | None = None
+    role_map: dict[str, str] = Field(default_factory=dict)
     # LLM (on by default). AI Studio Gemini API is the primary provider (GEMINI_API_KEY);
     # local engines ("ollama", "openai") remain secondary options, and "none" (--no-llm) turns it off.
     llm_provider: Literal["gemini", "ollama", "openai", "none"] = "gemini"

@@ -45,6 +45,17 @@ def policy_tags_snapshot(wh) -> dict[str, list[str]]:
     return fn() if callable(fn) else {}
 
 
+def read_pg_stats(wh, limit: int = 500) -> list[Query]:
+    """Read historical SELECT statements from PostgreSQL pg_stat_statements."""
+    from semlayer.warehouse import ensure_warehouse
+
+    w = ensure_warehouse(wh)
+    fn = getattr(w, "recent_queries", None)
+    if fn is None or w.dialect != "postgres":
+        raise ValueError(f"warehouse {w.dialect!r} does not support pg_stat_statements ingestion")
+    return [Query(user, sql) for user, sql in fn(limit=limit)]
+
+
 def dbt_docs(manifest: str | Path) -> dict[str, str]:
     """Map `table` and `table.column` to dbt descriptions."""
     nodes = json.loads(Path(manifest).read_text()).get("nodes", {})
@@ -58,3 +69,6 @@ def dbt_docs(manifest: str | Path) -> dict[str, str]:
             if meta.get("description"):
                 docs[f"{n['name']}.{c}"] = meta["description"]
     return docs
+
+
+from .dbt_semantic import import_dbt_semantic_manifest  # noqa: E402, F401

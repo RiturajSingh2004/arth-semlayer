@@ -1,22 +1,31 @@
 # ARTH: Semantic Layer
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/RiturajSingh2004/arth-semlayer/blob/main/notebooks/certified_bigquery_mcp.ipynb)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-e8652b)](https://riturajsingh2004.github.io/arth-semlayer/)
+[![PyPI](https://img.shields.io/pypi/v/arth-semlayer)](https://pypi.org/project/arth-semlayer/)
 
-Repository: `arth-semlayer` · Python package and command: `semlayer`
+Repository: `arth-semlayer` · PyPI: `arth-semlayer` · Commands: `semlayer` / `arth-semlayer` (`uvx arth-semlayer ...`) · Python `>=3.11`
 
 Governed semantic layer between AI agents and your data. Definitions are drafted automatically from your schema and query log, humans certify them, and agents can only use certified ones.
 
-- **GCP-integrated + local fallback:** Gemini API default LLM (`ollama`/`openai` secondary local options), DuckDB local default warehouse + Google's managed BigQuery MCP server (`https://bigquery.googleapis.com/mcp`)
-- **Loop:** ingest → draft → find conflicts → certify → serve over MCP → monitor drift
+- **Multi-warehouse + local fallback:** DuckDB local default warehouse, Google's managed BigQuery MCP server (`https://bigquery.googleapis.com/mcp`), and read-only PostgreSQL (`arth-semlayer[postgres]`), with Gemini API default LLM (`ollama`/`openai` secondary local options)
+- **Zero-friction onboarding:** Bootstrap from schema (`semlayer init --introspect`), import dbt MetricFlow (`semlayer import-dbt semantic_manifest.json`), or mine query logs (`semlayer ingest` / `--from-bq-jobs` / `--from-pg-stats`)
+- **Dual MCP transports with server-bound RBAC:** `stdio` (`semlayer serve --role <role>`) and Streamable HTTP (`semlayer serve --transport http`) with per-request HS256 JWT or gateway-header role binding
 - **Agents never touch the warehouse.** They call `semlayer`'s MCP server; certification and policy are enforced there.
 
-## Quickstart (local DuckDB)
+## Quickstart (local DuckDB or `uvx`)
 ```bash
+# Zero-install via uvx (PyPI)
+pip install arth-semlayer            # or: pip install "arth-semlayer[gcp,postgres,adk]"
+uvx arth-semlayer serve --role finance
+
+# Local repository checkout
 uv sync
 uv run semlayer demo          # seeds DuckDB + query log, runs the loop, auto-certifies (DEMO ONLY)
 uv run semlayer eval --oracle # 33-question eval of the certified layer (no LLM key needed)
 uv run semlayer serve --web   # review UI + JSON API on :8000
 uv run semlayer serve         # MCP server (stdio) for agents
+uv run semlayer serve --transport http --port 8000  # Streamable HTTP MCP server (/mcp, /healthz)
 uv run pytest                 # unit + fake-server suite (runs offline with no keys)
 ```
 Run every command from the project root. Local prerequisites: [uv](https://docs.astral.sh/uv/) (DuckDB and SQLite are bundled).
@@ -94,13 +103,54 @@ uv run semlayer drift --values
 uv run semlayer feedback
 ```
 
+## Streamable HTTP MCP & Per-Request Auth (Production Serving)
+Serve the governed MCP endpoint over Streamable HTTP (`/mcp`, with `/healthz` readiness probe) so multi-user agents authenticate with verified server-side roles instead of self-asserting `as_role`:
+```bash
+# Option A: HS256 Bearer JWT role binding
+SEMLAYER_JWT_SECRET="replace-with-strong-secret" \
+  uv run semlayer serve --transport http --host 127.0.0.1 --port 8000
+
+# Option B: Trusted gateway / Cloud Run IAP identity header + shared gateway secret
+SEMLAYER_ROLE_HEADER="X-Semlayer-Role" SEMLAYER_GATEWAY_SECRET="replace-with-gateway-secret" \
+  uv run semlayer serve --transport http --host 0.0.0.0 --port 8000
+```
+
+## PostgreSQL Warehouse & dbt Onboarding
+Install the optional PostgreSQL driver (`uv sync --extra postgres` or `pip install 'arth-semlayer[postgres]'`) and bootstrap directly from your schema or dbt MetricFlow manifest:
+```bash
+# Bootstrap semlayer.yaml + draft entities/metrics/rules from a live schema (no query log needed)
+SEMLAYER_PG_DSN="postgresql://readonly@localhost:5432/analytics" \
+  uv run semlayer init --warehouse postgres --pg-schema public --roles finance,analyst --introspect
+
+# Or import an existing dbt MetricFlow semantic_manifest.json into draft definitions
+uv run semlayer import-dbt path/to/target/semantic_manifest.json
+```
+
 ## Integrations & Examples
+- **Framework Integration Snippets (ADK Python & TypeScript, Claude Desktop, PydanticAI, OpenAI Agents SDK, LangChain):** [`examples/integrations/`](examples/integrations/README.md) — includes `semlayer.adk` (`create_adk_mcp_toolset` + `make_role_binding_callback`).
 - **Interactive Colab / Vertex AI Notebook:** [`notebooks/certified_bigquery_mcp.ipynb`](notebooks/certified_bigquery_mcp.ipynb) ([Open in Colab](https://colab.research.google.com/github/RiturajSingh2004/arth-semlayer/blob/main/notebooks/certified_bigquery_mcp.ipynb)) — self-contained walkthrough connecting Gemini (`google-genai` on Vertex AI) to the governed MCP server over BigQuery MCP with an offline DuckDB toggle.
 - **Google ADK Agent (`McpToolset` + FastAPI / Cloud Run):** [`examples/adk_agent/`](examples/adk_agent/README.md) — standalone deployable ADK `LlmAgent` wired to the governed stdio MCP server with Dockerfile and 27 offline tests (`cd examples/adk_agent && uv sync --dev && uv run pytest`).
 
+## CLI Command Reference (`semlayer` / `arth-semlayer`)
+| Subcommand | Purpose |
+|---|---|
+| `init` | Generate `semlayer.yaml` and (`--introspect`) bootstrap draft entities, FK edges, starter metrics, and PII `deny_dims` rules from schema |
+| `import-dbt` | Import dbt MetricFlow `semantic_manifest.json` (entities, edges, `create_metric` measures, `simple`/`ratio`/`derived` metrics) as drafts |
+| `ingest` | Snapshot schema + historical `SELECT` queries (local `.jsonl`/`.sql`, `--from-bq-jobs`, or `--from-pg-stats`) + Dataplex policy tags |
+| `draft` | Mine ingested queries into metric drafts with column lineage, owner hints, and optional LLM descriptions |
+| `review` / `conflicts` | Inspect ranked pending drafts/revisions and resolve variant/duplicate metric formulas (`--pick` / `--split`) |
+| `metric-add` / `rule-add` | Stage custom `simple`, `ratio`, or `derived` metrics and default-deny RBAC rules (`row_filter`, `deny_dims`) |
+| `certify` / `reject` / `edit` | Promote drafts/revisions to `certified` (requires `--owner`), reject drafts, or stage pending edits |
+| `canary` / `drift` | Probe certified metrics with `LIMIT 0` (auto-suspending broken definitions) and detect schema/query/value drift |
+| `serve` | Run `stdio` MCP (default), Streamable HTTP MCP (`--transport http` with JWT/header auth), or Ryoku Governance Console (`--web`) |
+| `feedback` / `policy-replay` | Cluster agent gap reports, emit BigQuery Materialized View DDL (`--recommend-mv`), and replay access rules against history |
+| `eval` / `demo` / `reindex` | Run reproducible benchmark arms (`oracle`, `layer`, `baseline`), run the one-shot local demo, or rebuild `index.db` |
+
 ## Layout
 ```
-src/semlayer/  core warehouse ingest lineage draft conflicts registry compiler graph policy monitor serve cli evaluate demo
+src/semlayer/  core warehouse ingest lineage draft conflicts registry compiler graph policy monitor serve adk cli evaluate demo
+docs/                   authentication-and-http.md, warehouses.md, onboarding-and-dbt.md
+examples/integrations/  ADK (Python & TypeScript), Claude Desktop, PydanticAI, OpenAI Agents SDK, LangChain
 examples/jaffle_shop/   seed.py (data + query log with deliberate conflicts)
 examples/adk_agent/     Google ADK LlmAgent + governed MCP server + Dockerfile
 notebooks/              certified_bigquery_mcp.ipynb (Vertex AI / Colab walkthrough)
@@ -111,7 +161,8 @@ skills/semlayer/        SKILL.md for agents
 tests/
 ```
 
-## Docs
-PLAN.md · ARCHITECTURE.md · ADR.md · EVAL.md · SECURITY.md · GEMINI.md
+## Documentation
+- **Live Docs Site:** [`docs/`](https://riturajsingh2004.github.io/arth-semlayer/) ([`docs/onboarding-and-dbt.md`](docs/onboarding-and-dbt.md) · [`docs/warehouses.md`](docs/warehouses.md) · [`docs/authentication-and-http.md`](docs/authentication-and-http.md) · [`docs/reference.md`](docs/reference.md) · [`docs/governance-and-benchmarks.md`](docs/governance-and-benchmarks.md) · [`docs/security.md`](docs/security.md) · [`examples/integrations/README.md`](examples/integrations/README.md))
+- **Architecture & Governance Specs:** [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`SECURITY.md`](SECURITY.md) · [`ADR.md`](ADR.md) · [`EVAL.md`](EVAL.md) · [`PLAN.md`](PLAN.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`GEMINI.md`](GEMINI.md)
 
 <!-- mcp-name: io.github.RiturajSingh2004/arth-semlayer -->

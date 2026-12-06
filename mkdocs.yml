@@ -1,0 +1,57 @@
+site_name: "ARTH: Semantic Layer"
+site_description: "Certification-gated semantic layer MCP server for BigQuery, PostgreSQL, and DuckDB with default-deny RBAC."
+site_url: "https://riturajsingh2004.github.io/arth-semlayer/"
+repo_name: "RiturajSingh2004/arth-semlayer"
+repo_url: "https://github.com/RiturajSingh2004/arth-semlayer"
+edit_uri: "edit/main/docs/"
+
+theme:
+  name: material
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.tabs.link
+    - search.suggest
+    - search.highlight
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Onboarding & dbt: onboarding-and-dbt.md
+  - Warehouses: warehouses.md
+  - HTTP MCP & Auth: authentication-and-http.md
+  - Integrations: integrations.md
+  - Reference: reference.md
+  - Governance & Benchmarks: governance-and-benchmarks.md
+  - Security: security.md

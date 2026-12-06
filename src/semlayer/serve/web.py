@@ -1050,6 +1050,8 @@ def create_app(reg: Registry, svc: Service, read_only: bool | None = None) -> Fa
             f"data-preset='{e(json.dumps(cfg))}'>{e(label)}</button>"
             for label, cfg, is_d in presets
         )
+        metric_opts_html = metric_opts or '<option value="">(certify a metric first)</option>'
+        entity_opts_html = entity_opts or '<option value="Customer">Customer</option>'
 
         return (
             f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -1144,7 +1146,7 @@ def create_app(reg: Registry, svc: Service, read_only: bool | None = None) -> Fa
             f"<div class='playground-grid'>"
             f"<div class='card'><div class='card-head'><span class='card-title'>Run <code>query_metric</code></span><span class='badge badge-orange'>QuerySpec AST</span></div>"
             f"<form id='form-query' hx-post='/ui/query' hx-target='#runner-output' hx-swap='innerHTML' method='post' action='/ui/query'>"
-            f"<div class='form-row'><label>Metric</label><select name='metric'>{metric_opts or '<option value=\"\">(certify a metric first)</option>'}</select></div>"
+            f"<div class='form-row'><label>Metric</label><select name='metric'>{metric_opts_html}</select></div>"
             f"{role_field_q}"
             f"<div class='form-row'><label>Dimensions</label><input name='dims' placeholder='e.g. method, Customer.region'></div>"
             f"<div class='form-row'><label>Filters</label><input name='filters' placeholder='col=val or JSON {{&quot;method&quot;:{{&quot;in&quot;:[&quot;card&quot;]}}}}'></div>"
@@ -1161,7 +1163,7 @@ def create_app(reg: Registry, svc: Service, read_only: bool | None = None) -> Fa
             f"<button class='btn-primary' type='submit'>execute governed metric</button></form></div>"
             f"<div class='card'><div class='card-head'><span class='card-title'>Run <code>traverse_graph</code></span><span class='badge badge-orange'>MCP tool</span></div>"
             f"<form id='form-traverse' hx-post='/ui/traverse' hx-target='#runner-output' hx-swap='innerHTML' method='post' action='/ui/traverse'>"
-            f"<div class='form-row'><label>Start entity</label><select name='start'>{entity_opts or '<option value=\"Customer\">Customer</option>'}</select></div>"
+            f"<div class='form-row'><label>Start entity</label><select name='start'>{entity_opts_html}</select></div>"
             f"<div class='form-row'><label>Rel path</label><input name='path' placeholder='e.g. HAS_ORDER'></div>"
             f"{role_field_t}"
             f"<div class='form-row'><label>Entity filter</label><input name='filters' placeholder='e.g. Order.status=returned'></div>"

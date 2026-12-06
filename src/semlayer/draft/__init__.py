@@ -133,3 +133,81 @@ def _describe(m: Metric, docs: dict, llm: LLM) -> str:
         f"Context: {hint}"
     )
     return out or hint or f"{m.concept.replace('_', ' ')} ({m.expression} on {m.table}{where})"
+
+
+_NUMERIC_TYPES = ("INT", "DEC", "NUM", "FLOAT", "DOUBLE", "REAL", "BIGINT", "SMALLINT")
+_TIME_TYPES = ("DATE", "TIME", "TIMESTAMP")
+_MEASURE_NAME_HINTS = ("amount", "total", "price", "cost", "revenue", "sales", "qty", "quantity", "fee", "value")
+
+
+def draft_schema_metrics(
+    schema: dict[str, dict[str, str]],
+    policy_tags: dict[str, list[str]] | None = None,
+) -> list[Metric]:
+    """Bootstrap initial draft metrics directly from warehouse schema (no query log required)."""
+    from semlayer.policy import sensitive_columns
+
+    sens = sensitive_columns(schema, policy_tags=policy_tags)
+    out: list[Metric] = []
+    for table, cols in sorted(schema.items()):
+        if not IDENT.match(table):
+            continue
+        blocked = set(sens.get(table, []))
+        dims: list[str] = []
+        time_dims: list[str] = []
+        numeric_measures: list[str] = []
+
+        for col, dtype in cols.items():
+            if not IDENT.match(col) or col in blocked:
+                continue
+            dt_up = (dtype or "").upper()
+            if any(tok in dt_up for tok in _TIME_TYPES):
+                time_dims.append(col)
+            elif col == "id" or col.endswith("_id"):
+                continue
+            elif any(tok in dt_up for tok in _NUMERIC_TYPES):
+                if any(h in col.lower() for h in _MEASURE_NAME_HINTS):
+                    numeric_measures.append(col)
+            else:
+                dims.append(col)
+
+        primary_time = time_dims[0] if time_dims else None
+        out.append(
+            Metric(
+                name=f"{table}_count",
+                concept=f"{table}_count",
+                description=f"Row count of {table} (bootstrapped from schema; review before certifying).",
+                table=table,
+                agg="count",
+                column="*",
+                dimensions=sorted(dims),
+                time_dimension=primary_time,
+                time_dimensions=sorted(time_dims),
+                evidence=Evidence(
+                    source="schema",
+                    lineage=[table],
+                    explanation=f"COUNT(*) over {table} bootstrapped by `semlayer init`",
+                ),
+            )
+        )
+        for col in sorted(numeric_measures):
+            m_name = f"{table}_{col}_sum"
+            out.append(
+                Metric(
+                    name=m_name,
+                    concept=m_name,
+                    description=f"Sum of {col} on {table} (bootstrapped from schema; review before certifying).",
+                    table=table,
+                    agg="sum",
+                    column=col,
+                    dimensions=sorted(dims),
+                    time_dimension=primary_time,
+                    time_dimensions=sorted(time_dims),
+                    evidence=Evidence(
+                        source="schema",
+                        lineage=[f"{table}.{col}"],
+                        explanation=f"SUM({col}) over {table} bootstrapped by `semlayer init`",
+                    ),
+                )
+            )
+    return out

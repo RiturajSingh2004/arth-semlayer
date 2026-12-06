@@ -1,4 +1,4 @@
-# Warehouse: "duckdb" (local default) | "bigquery" (remote BigQuery MCP server)
+# Warehouse: "duckdb" (local default) | "bigquery" (BigQuery MCP) | "postgres" (read-only PostgreSQL)
 warehouse: duckdb
 db: examples/jaffle_shop/jaffle.duckdb
 # bq_project: YOUR_PROJECT_ID
@@ -6,6 +6,19 @@ db: examples/jaffle_shop/jaffle.duckdb
 # bq_mcp_url: https://bigquery.googleapis.com/mcp
 # bq_service_account: semlayer-reader@YOUR_PROJECT_ID.iam.gserviceaccount.com
 # bq_max_bytes: 100000000
+# pg_dsn: postgresql://readonly@localhost:5432/analytics
+# pg_schema: public
+# pg_statement_timeout_ms: 15000
+
+# Streamable HTTP MCP transport & per-request auth (default transport: stdio)
+# mcp_transport: http
+# mcp_path: /mcp
+# jwt_secret: ...            # or set SEMLAYER_JWT_SECRET
+# jwt_role_claim: role
+# role_header: X-Semlayer-Role
+# gateway_secret: ...        # or set SEMLAYER_GATEWAY_SECRET
+# role_map:
+#   alice@corp.com: finance
 
 registry: definitions
 query_log: examples/jaffle_shop/query_log.jsonl
